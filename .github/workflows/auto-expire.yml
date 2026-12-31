@@ -1,0 +1,52 @@
+name: Auto Expire Pages
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  expire:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check expiration time
+        id: check
+        run: |
+          NOW=$(date -u +%s)
+          TARGET=1798739367
+          echo "now=$NOW target=$TARGET"
+          if [ "$NOW" -ge "$TARGET" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "expired=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "expired=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Disable GitHub Pages
+        if: steps.check.outputs.expired == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -sS -X DELETE \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${{ github.repository }}/pages" || true
+
+      - name: Checkout repository
+        if: steps.check.outputs.expired == 'true'
+        uses: actions/checkout@v4
+
+      - name: Remove index.html
+        if: steps.check.outputs.expired == 'true'
+        run: |
+          if [ -f index.html ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git rm -f index.html
+            git commit --trailer "Co-authored-by: Grok Build <cursoragent@cursor.com>" -m "Auto expire: remove index.html"
+            git push
+          fi
